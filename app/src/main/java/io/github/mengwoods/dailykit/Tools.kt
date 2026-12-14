@@ -33,7 +33,8 @@ import androidx.compose.ui.text.style.TextAlign
 
 @Composable
 fun Agenda(vm: StateModel, events: List<Entry>, day: LocalDate, select: (LocalDate) -> Unit,
-           wide: Boolean, edit: (Entry) -> Unit, remove: (Entry) -> Unit) {
+           wide: Boolean, fit: Boolean, showTime: Boolean, settings: () -> Unit,
+           edit: (Entry) -> Unit, remove: (Entry) -> Unit) {
     var anchor by rememberSaveable(wide) { mutableStateOf(monday(day)) }
     val weeks = if (wide) 4 else 1
     val last = anchor.plusDays(weeks * 7L - 1)
@@ -44,7 +45,7 @@ fun Agenda(vm: StateModel, events: List<Entry>, day: LocalDate, select: (LocalDa
     fun jump(date: LocalDate) {
         select(date)
         anchor = monday(date)
-        scope.launch { state.scrollToItem(0) }
+        if (wide) scope.launch { state.scrollToItem(0) }
     }
     val compact = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 500
     @Composable fun DateRange(modifier: Modifier) {
@@ -57,13 +58,15 @@ fun Agenda(vm: StateModel, events: List<Entry>, day: LocalDate, select: (LocalDa
     Row(verticalAlignment = Alignment.CenterVertically) {
         TextButton({ jump(LocalDate.now()) }) { Text("Today") }
         if (compact) DateRange(Modifier.weight(1f)) else Spacer(Modifier.weight(1f))
-        FilterChip(!wide, { vm.pref(wideKey, false) }, { Text("Week") })
-        Spacer(Modifier.width(6.dp))
-        FilterChip(wide, { vm.pref(wideKey, true) }, { Text("4 weeks") })
+        OutlinedButton({ vm.pref(wideKey, !wide) }, contentPadding = PaddingValues(horizontal = 10.dp)) {
+            Text(if (wide) "Week" else "4 weeks")
+        }
+        IconButton({ edit(Entry(kind = "event", day = day.toString())) }) { Icon(Icons.Default.Add, "Add event") }
+        IconButton(settings) { Icon(Icons.Default.Settings, "Settings") }
     }
     if (!compact) DateRange(Modifier.fillMaxWidth())
     if (!wide) {
-        WeekGrid(anchor, day, visible, select, edit)
+        WeekGrid(anchor, day, visible, fit, showTime, select, edit) { jump(anchor.plusWeeks(it)) }
         return
     }
     LazyColumn(state = state, verticalArrangement = Arrangement.spacedBy(6.dp)) {

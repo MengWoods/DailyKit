@@ -19,6 +19,12 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import java.time.LocalDate
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.ui.draw.clipToBounds
+import java.time.LocalDateTime
+import kotlinx.coroutines.delay
 
 private data class Shade(val name: String, val light: Long, val dark: Long)
 private val shades = listOf(
@@ -61,88 +67,146 @@ fun ColorPicker(index: Int, choose: (Int) -> Unit) {
     }
 }
 
-private val gutter = 36.dp
+private val gutter = 24.dp
 private val hour = 72.dp
 
 @Composable
-fun WeekGrid(first: LocalDate, selected: LocalDate, events: List<Entry>,
-             select: (LocalDate) -> Unit, edit: (Entry) -> Unit) {
+fun WeekGrid(first: LocalDate, selected: LocalDate, events: List<Entry>, fit: Boolean, showTime: Boolean,
+             select: (LocalDate) -> Unit, edit: (Entry) -> Unit, shift: (Long) -> Unit) {
     val days = List(7) { first.plusDays(it.toLong()) }
     val colors = MaterialTheme.colorScheme
     val byDay = events.groupBy { LocalDate.parse(it.day) }
     val scroll = rememberScrollState(with(LocalDensity.current) { (hour * 7).roundToPx() })
-    Row(Modifier.fillMaxWidth().padding(start = gutter)) {
-        days.forEach { date ->
-            val active = selected == date
-            Column(Modifier.weight(1f).clickable { select(date) }, horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(date.dayOfWeek.name.take(3), fontSize = 10.sp, maxLines = 1)
-                Box(Modifier.size(30.dp).background(when {
-                    active -> colors.primary
-                    date == LocalDate.now() -> colors.secondaryContainer
-                    else -> Color.Transparent
-                }, CircleShape), contentAlignment = Alignment.Center) {
-                    Text(date.dayOfMonth.toString(), color = if (active) colors.onPrimary else colors.onSurface, fontSize = 14.sp)
-                }
-            }
+    var detail by remember { mutableStateOf<LocalDate?>(null) }
+    val now by produceState(LocalDateTime.now()) {
+        while (true) {
+            value = LocalDateTime.now()
+            delay(60000L - System.currentTimeMillis() % 60000L)
         }
     }
-    Row(Modifier.heightIn(max = 84.dp).verticalScroll(rememberScrollState()).height(IntrinsicSize.Min)) {
-        Text("All\nday", Modifier.width(gutter), fontSize = 11.sp, lineHeight = 14.sp)
-        days.forEach { date ->
-            Column(Modifier.weight(1f).fillMaxHeight().heightIn(min = 34.dp)
-                .border(0.5.dp, colors.outlineVariant).clickable {
-                    select(date)
-                    edit(Entry(kind = "event", day = date.toString()))
-                }) {
-                byDay[date].orEmpty().filter { it.start.isEmpty() }.forEach { e ->
-                    EventChip(e, Modifier.fillMaxWidth().height(34.dp), edit)
-                }
-            }
-        }
+    fun open(date: LocalDate) {
+        select(date)
+        detail = date
     }
-    HorizontalDivider()
-    Column(Modifier.verticalScroll(scroll)) {
-        Row {
-            Column(Modifier.width(gutter)) {
-                repeat(24) { h ->
-                    Text(h.toString().padStart(2, '0') + ":00", Modifier.height(hour),
-                        fontSize = 10.sp, maxLines = 1, color = colors.onSurfaceVariant)
-                }
-            }
-            days.forEach { date ->
+    detail?.let { date ->
+        AlertDialog({ detail = null }, title = { Text(date.toString()) }, text = {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 val rows = byDay[date].orEmpty()
-                BoxWithConstraints(Modifier.weight(1f).height(hour * 24)
-                    .background(if (date == LocalDate.now()) colors.primary.copy(alpha = 0.06f) else Color.Transparent)
-                    .pointerInput(date) {
-                        detectTapGestures { point ->
-                            select(date)
-                            edit(slot(date, (point.y / size.height * 48).toInt()))
-                        }
-                    }) {
-                    val width = maxWidth
-                    Column {
-                        repeat(24) {
-                            Box(Modifier.fillMaxWidth().height(hour).border(0.5.dp, colors.outlineVariant))
+                if (rows.isEmpty()) item { Text("No events") }
+                items(rows) { e ->
+                    Surface(onClick = { detail = null; edit(e) }, color = eventColor(e),
+                        shape = MaterialTheme.shapes.small) {
+                        Column(Modifier.fillMaxWidth().padding(10.dp)) {
+                            Text(if (e.start.isEmpty()) "All day" else "${e.start} – ${e.end}",
+                                style = MaterialTheme.typography.labelLarge)
+                            Text(e.title)
+                            if (e.body.isNotBlank()) Text(e.body, style = MaterialTheme.typography.bodySmall)
                         }
                     }
-                    remember(rows) { layoutDay(rows) }.forEach { block ->
-                        val laneWidth = width / block.count
-                        EventChip(block.event, Modifier.offset(x = laneWidth * block.lane, y = hour * block.top / 60)
-                            .width(laneWidth).height(hour * (block.bottom - block.top) / 60), edit)
+                }
+            }
+        }, confirmButton = {
+            TextButton({ detail = null; edit(Entry(kind = "event", day = date.toString())) }) { Text("Add event") }
+        }, dismissButton = { TextButton({ detail = null }) { Text("Close") } })
+    }
+    Column(Modifier.fillMaxSize().pointerInput(first) {
+        var dx = 0f
+        detectHorizontalDragGestures(onDragStart = { dx = 0f }, onDragEnd = {
+            if (kotlin.math.abs(dx) >= 48.dp.toPx()) shift(if (dx < 0) 1L else -1L)
+        }) { change, delta -> change.consume(); dx += delta }
+    }) {
+        Row(Modifier.fillMaxWidth().padding(start = gutter)) {
+            days.forEach { date ->
+                Column(Modifier.weight(1f).clickable { open(date) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(date.dayOfWeek.name.take(3), fontSize = 10.sp, lineHeight = 14.sp, maxLines = 1)
+                    Box(Modifier.size(28.dp).background(when (date) {
+                        selected -> colors.primary
+                        now.toLocalDate() -> colors.secondaryContainer
+                        else -> Color.Transparent
+                    }, CircleShape), contentAlignment = Alignment.Center) {
+                        Text(date.dayOfMonth.toString(), color = if (selected == date) colors.onPrimary else colors.onSurface, fontSize = 14.sp)
                     }
                 }
             }
         }
-        Spacer(Modifier.height(96.dp))
+        if (events.any { it.start.isEmpty() }) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("All", Modifier.width(gutter), fontSize = 10.sp)
+                days.forEach { date ->
+                    val all = byDay[date].orEmpty().filter { it.start.isEmpty() }
+                    val modifier = Modifier.weight(1f).height(30.dp)
+                    when (all.size) {
+                        0 -> Box(modifier.clickable { select(date); edit(Entry(kind = "event", day = date.toString())) })
+                        1 -> EventChip(all.first(), modifier, false, edit)
+                        else -> Box(modifier.background(eventColor(all.first())).clickable { open(date) },
+                            contentAlignment = Alignment.Center) { Text("${all.size}", fontSize = 12.sp) }
+                    }
+                }
+            }
+        }
+        HorizontalDivider()
+        val viewport = Modifier.weight(1f).fillMaxWidth()
+        Column(if (fit) viewport else viewport.verticalScroll(scroll)) {
+            BoxWithConstraints(if (fit) Modifier.fillMaxSize() else Modifier.fillMaxWidth().height(hour * 24)) {
+                val height = maxHeight
+                val width = (maxWidth - gutter) / 7
+                fun y(minute: Int) = height * dayFraction(minute, fit)
+                val labelHeight = with(LocalDensity.current) { 12.sp.toDp() }
+                var lastLabel = (-100).dp
+                for (h in 0..24) {
+                    if (fit && (h in 1..5 || h == 23)) continue
+                    val top = y(h * 60)
+                    HorizontalDivider(Modifier.offset(y = top).padding(start = gutter), thickness = 0.5.dp)
+                    val labelTop = (top - labelHeight / 2).coerceIn(0.dp, maxOf(0.dp, height - labelHeight))
+                    if (labelTop >= lastLabel + labelHeight && (!fit || h == 24 || labelTop <= height - labelHeight * 2)) {
+                        Text(h.toString().padStart(2, '0'), Modifier.offset(y = labelTop),
+                            fontSize = 10.sp, lineHeight = 12.sp, color = colors.onSurfaceVariant)
+                        lastLabel = labelTop
+                    }
+                }
+                days.forEachIndexed { index, date ->
+                    val rows = byDay[date].orEmpty()
+                    val today = date == now.toLocalDate()
+                    val bg = when {
+                        today -> colors.primary.copy(alpha = 0.10f)
+                        index >= 5 -> colors.onSurface.copy(alpha = 0.04f)
+                        else -> Color.Transparent
+                    }
+                    Box(Modifier.offset(x = gutter + width * index).width(width).fillMaxHeight().clipToBounds()
+                        .background(bg).pointerInput(date, fit) {
+                            detectTapGestures { point ->
+                                select(date)
+                                edit(slot(date, halfHourAt(point.y / size.height, fit)))
+                            }
+                        }) {
+                        VerticalDivider(thickness = 0.5.dp)
+                        remember(rows) { layoutDay(rows) }.forEach { block ->
+                            val lane = width / block.count
+                            val top = y(block.top)
+                            val size = maxOf(6.dp, y(block.bottom) - top)
+                            EventChip(block.event, Modifier.offset(x = lane * block.lane, y = minOf(top, height - size))
+                                .width(lane).height(size), size >= 36.dp, edit)
+                        }
+                        if (today && showTime) {
+                            HorizontalDivider(Modifier.offset(y = y(now.hour * 60 + now.minute)),
+                                thickness = 2.dp, color = Color(0xFFE84242))
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
 @Composable
-private fun EventChip(e: Entry, modifier: Modifier, edit: (Entry) -> Unit) {
-    val color = if (e.color == 0) MaterialTheme.colorScheme.secondaryContainer else tint(e.color)
-    Column(modifier.padding(0.5.dp).background(color, RoundedCornerShape(4.dp))
-        .clickable { edit(e) }.padding(2.dp)) {
-        Text(e.title, fontSize = 11.sp, lineHeight = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        if (e.start.isNotEmpty()) Text(e.start, fontSize = 10.sp, lineHeight = 12.sp, maxLines = 1)
+private fun eventColor(e: Entry) =
+    if (e.color == 0) MaterialTheme.colorScheme.secondaryContainer else tint(e.color)
+
+@Composable
+private fun EventChip(e: Entry, modifier: Modifier, showStart: Boolean, edit: (Entry) -> Unit) {
+    Column(modifier.padding(0.5.dp).background(eventColor(e), RoundedCornerShape(3.dp))
+        .clickable { edit(e) }.clipToBounds().padding(horizontal = 2.dp)) {
+        Text(e.title, fontSize = 11.sp, lineHeight = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (showStart) Text(e.start, fontSize = 10.sp, lineHeight = 12.sp, maxLines = 1)
     }
 }

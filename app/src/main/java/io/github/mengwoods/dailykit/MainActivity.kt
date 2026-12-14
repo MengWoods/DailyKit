@@ -28,6 +28,8 @@ import java.util.Locale
 val tabs = listOf("Notes", "Calendar", "Lists")
 val themeKey = stringPreferencesKey("theme")
 val tabKey = stringPreferencesKey("tab")
+val fitKey = booleanPreferencesKey("fitWeek")
+val nowKey = booleanPreferencesKey("showTime")
 val wideKey = booleanPreferencesKey("wide")
 
 class StateModel(val kit: Application) : AndroidViewModel(kit) {
@@ -94,7 +96,7 @@ fun Home(vm: StateModel, prefs: Preferences) {
     LaunchedEffect(vm) { for (msg in vm.messages.events) snack.showSnackbar(msg) }
     BackHandler(list != null) { selected = "" }
     Scaffold(Modifier.imePadding(), snackbarHost = { SnackbarHost(snack) }, topBar = {
-        if (tab != "Calendar" || androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp >= 500) TopAppBar(title = { Text(list?.title ?: tab, maxLines = 1) }, navigationIcon = {
+        if (tab != "Calendar") TopAppBar(title = { Text(list?.title ?: tab, maxLines = 1) }, navigationIcon = {
             if (list != null) IconButton({ selected = "" }) { Icon(Icons.Default.ArrowBack, "Back") }
         }, actions = {
             if (list != null) IconButton({ editor = list }) { Icon(Icons.Default.Edit, "Edit list") }
@@ -109,10 +111,9 @@ fun Home(vm: StateModel, prefs: Preferences) {
             }
         }
     }, floatingActionButton = {
-        if (list == null) FloatingActionButton({
+        if (list == null && tab != "Calendar") FloatingActionButton({
             editor = when (tab) {
                 "Notes" -> Entry(kind = "note")
-                "Calendar" -> Entry(kind = "event", day = day.toString())
                 else -> Entry(kind = "list")
             }
         }) { Icon(Icons.Default.Add, "Add") }
@@ -121,7 +122,7 @@ fun Home(vm: StateModel, prefs: Preferences) {
             when {
                 list != null -> Checklist(vm, list, rows.filter { it.parent == list.id }, { deleting = it }, { editor = it })
                 tab == "Calendar" -> Agenda(vm, rows.filter { it.kind == "event" }, day, { day = it },
-                    prefs[wideKey] ?: false, { editor = it }, { deleting = it })
+                    prefs[wideKey] ?: false, prefs[fitKey] ?: true, prefs[nowKey] ?: true, { settings = true }, { editor = it }, { deleting = it })
                 else -> key(tab) {
                     var search by rememberSaveable { mutableStateOf("") }
                     val notes = tab == "Notes"

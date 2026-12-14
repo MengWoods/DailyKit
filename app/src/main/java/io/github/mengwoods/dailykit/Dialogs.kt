@@ -151,11 +151,24 @@ fun Settings(vm: StateModel, rows: List<Entry>, prefs: Preferences, close: () ->
                 }
             }
             HorizontalDivider()
+            Text("Week layout", Modifier.padding(top = 12.dp))
+            listOf(true, false).forEach { fit ->
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().clickable { vm.pref(fitKey, fit) }) {
+                    RadioButton((prefs[fitKey] ?: true) == fit, { vm.pref(fitKey, fit) })
+                    Text(if (fit) "Fit to screen" else "Scrollable")
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Show current time", Modifier.weight(1f))
+                Switch(prefs[nowKey] ?: true, { vm.pref(nowKey, it) })
+            }
+            HorizontalDivider()
             Text("Backups include notes, events and lists in plain text. Keep them private.", Modifier.padding(vertical = 12.dp))
             TextButton({ export.launch("DailyKit-${LocalDate.now()}.json") }) { Text("Export backup") }
             TextButton({ import.launch(arrayOf("*/*")) }) { Text("Import backup") }
             Text(status)
-            Text("DailyKit 0.2.0", style = MaterialTheme.typography.labelMedium)
+            Text("DailyKit 0.3.0", style = MaterialTheme.typography.labelMedium)
         }
     }, confirmButton = { TextButton(close) { Text("Done") } })
 }

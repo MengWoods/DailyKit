@@ -33,3 +33,18 @@ fun layoutDay(events: List<Entry>): List<Block> {
     finish()
     return result
 }
+
+// Day boundaries in minutes and the corresponding percentage of the viewport.
+private val stops = intArrayOf(0, 360, 480, 1080, 1320, 1440)
+private val heights = intArrayOf(0, 8, 18, 76, 96, 100)
+
+fun dayFraction(minute: Int, fit: Boolean): Float {
+    val m = minute.coerceIn(0, 1440)
+    if (!fit) return m / 1440f
+    val i = stops.indexOfFirst { it >= m }.coerceAtLeast(1)
+    val part = (m - stops[i - 1]).toFloat() / (stops[i] - stops[i - 1])
+    return (heights[i - 1] + part * (heights[i] - heights[i - 1])) / 100f
+}
+
+fun halfHourAt(fraction: Float, fit: Boolean): Int =
+    (47 downTo 0).firstOrNull { dayFraction(it * 30, fit) <= fraction } ?: 0

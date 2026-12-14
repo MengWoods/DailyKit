@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0 preview
+
+- Fit a full week on screen or choose the scrollable time scale in Settings.
+- Swipe between weeks and open a date to see its complete agenda.
+- Highlight weekends, today and the current time. Hide the all-day row when empty.
+
 ## 0.2.0 preview
 
 - Seven-day time grid with all-day events, tap-to-create and side-by-side overlapping events.
