@@ -15,7 +15,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.ui.unit.dp
 import androidx.datastore.preferences.core.*
 import androidx.lifecycle.*
@@ -54,8 +54,9 @@ fun Edit(vm: StateModel, initial: Entry, delete: (() -> Unit)?, close: () -> Uni
         }, t.hour, t.minute, true).show()
     }
     Dialog(close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize(), color = tint(e.color)) {
-            Column(Modifier.safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(20.dp),
+        val background by animateColorAsState(tint(e.color), label = "Editor background")
+        Surface(Modifier.fillMaxSize(), color = background, contentColor = MaterialTheme.colorScheme.onSurface) {
+            Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(close) { Text(if (note) "Done" else "Cancel") }
@@ -68,38 +69,41 @@ fun Edit(vm: StateModel, initial: Entry, delete: (() -> Unit)?, close: () -> Uni
                         close()
                     }, enabled = e.title.isNotBlank() && (!event || e.start.isEmpty() || e.start < e.end)) { Text("Save") }
                 }
-                OutlinedTextField(e.title, { update(e.copy(title = it)) }, Modifier.fillMaxWidth(),
-                    label = { Text("Title") }, singleLine = true)
-                if (e.kind != "item") ColorPicker(e.color) { update(e.copy(color = it)) }
-                if (event) {
-                    val date = LocalDate.parse(e.day)
-                    OutlinedButton({
-                        android.app.DatePickerDialog(ctx, { _, y, m, d ->
-                            update(e.copy(day = LocalDate.of(y, m + 1, d).toString()))
-                        }, date.year, date.monthValue - 1, date.dayOfMonth).show()
-                    }) { Text(e.day) }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(e.start.isEmpty(), { update(if (it) e.copy(start = "", end = "") else e.copy(start = "09:00", end = "10:00")) })
-                        Text("All day")
-                    }
-                    if (e.start.isNotEmpty()) {
-                        Row {
-                            TextButton({ time(true) }) { Text("From ${e.start}") }
-                            TextButton({ time(false) }) { Text("To ${e.end}") }
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    OutlinedTextField(e.title, { update(e.copy(title = it)) }, Modifier.fillMaxWidth(),
+                        textStyle = MaterialTheme.typography.titleLarge, label = { Text("Title") }, singleLine = true)
+                    if (e.kind != "item") ColorPicker(e.color) { update(e.copy(color = it)) }
+                    if (event) {
+                        val date = LocalDate.parse(e.day)
+                        OutlinedButton({
+                            android.app.DatePickerDialog(ctx, { _, y, m, d ->
+                                update(e.copy(day = LocalDate.of(y, m + 1, d).toString()))
+                            }, date.year, date.monthValue - 1, date.dayOfMonth).show()
+                        }) { Text(e.day) }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(e.start.isEmpty(), { update(if (it) e.copy(start = "", end = "") else e.copy(start = "09:00", end = "10:00")) })
+                            Text("All day")
                         }
-                        if (e.start >= e.end) Text("End time must be later on the same day.")
+                        if (e.start.isNotEmpty()) {
+                            Row {
+                                TextButton({ time(true) }) { Text("From ${e.start}") }
+                                TextButton({ time(false) }) { Text("To ${e.end}") }
+                            }
+                            if (e.start >= e.end) Text("End time must be later on the same day.", color = MaterialTheme.colorScheme.error)
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(e.flag, {
+                                update(e.copy(flag = it))
+                                if (it && android.os.Build.VERSION.SDK_INT >= 33) permission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                            })
+                            Text(if (e.start.isEmpty()) "Remind me around 09:00" else "Remind me around the start")
+                        }
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(e.flag, {
-                            update(e.copy(flag = it))
-                            if (it && android.os.Build.VERSION.SDK_INT >= 33) permission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-                        })
-                        Text(if (e.start.isEmpty()) "Remind me around 09:00" else "Remind me around the start")
-                    }
+                    if (note || event) OutlinedTextField(e.body, { update(e.copy(body = it)) }, Modifier.fillMaxWidth(),
+                        minLines = if (note) 10 else 3, label = { Text("Notes") })
+                    if (note) Text("Created ${stamp(e.created)}\nEdited ${stamp(e.updated)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                if (note || event) OutlinedTextField(e.body, { update(e.copy(body = it)) }, Modifier.fillMaxWidth(),
-                    minLines = if (note) 10 else 3, label = { Text("Notes") })
-                if (note) Text("Created ${stamp(e.created)}\nEdited ${stamp(e.updated)}", style = MaterialTheme.typography.bodySmall)
             }
         }
     }
@@ -143,7 +147,7 @@ fun Settings(vm: StateModel, rows: List<Entry>, prefs: Preferences, close: () ->
     }
     AlertDialog(close, title = { Text("Settings") }, text = {
         Column(Modifier.verticalScroll(rememberScrollState())) {
-            Text("Appearance")
+            Text("Appearance", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
             listOf("System", "Light", "Dark").forEach { choice ->
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { vm.pref(themeKey, choice) }) {
                     RadioButton((prefs[themeKey] ?: "System") == choice, { vm.pref(themeKey, choice) })
@@ -151,7 +155,7 @@ fun Settings(vm: StateModel, rows: List<Entry>, prefs: Preferences, close: () ->
                 }
             }
             HorizontalDivider()
-            Text("Week layout", Modifier.padding(top = 12.dp))
+            Text("Week layout", Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
             listOf(true, false).forEach { fit ->
                 Row(verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth().clickable { vm.pref(fitKey, fit) }) {
@@ -164,6 +168,7 @@ fun Settings(vm: StateModel, rows: List<Entry>, prefs: Preferences, close: () ->
                 Switch(prefs[nowKey] ?: true, { vm.pref(nowKey, it) })
             }
             HorizontalDivider()
+            Text("Backup", Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
             Text("Backups include notes, events and lists in plain text. Keep them private.", Modifier.padding(vertical = 12.dp))
             TextButton({ export.launch("DailyKit-${LocalDate.now()}.json") }) { Text("Export backup") }
             TextButton({ import.launch(arrayOf("*/*")) }) { Text("Import backup") }

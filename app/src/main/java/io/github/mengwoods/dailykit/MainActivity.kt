@@ -9,13 +9,20 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.animation.*
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.datastore.preferences.core.*
 import androidx.lifecycle.*
@@ -71,21 +78,24 @@ class MainActivity : ComponentActivity() {
                     isAppearanceLightNavigationBars = !dark
                 }
             }
-            MaterialTheme(colorScheme = if (dark) darkColorScheme(primary = Color(0xFF81D7C6),
-                secondaryContainer = Color(0xFF194D46), onSecondaryContainer = Color(0xFFD8FFF5))
-                else lightColorScheme(primary = Color(0xFF006B60), secondaryContainer = Color(0xFFCAEFE6),
-                    onSecondaryContainer = Color(0xFF003B34))) {
+            DailyTheme(dark) {
                 Home(model, prefs)
             }
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+private fun pageIndex(page: String) = tabs.indexOf(page).let { if (it < 0) tabs.size else it }
+
 @Composable
 fun Home(vm: StateModel, prefs: Preferences) {
     val rows by vm.rows.collectAsState()
-    val tab = prefs[tabKey] ?: tabs.first()
+    var tab by rememberSaveable { mutableStateOf(prefs[tabKey] ?: tabs.first()) }
+    val focus = LocalFocusManager.current
+    val calendar = rememberSaveableStateHolder()
+    val noteScroll = rememberLazyListState()
+    val listScroll = rememberLazyListState()
+    var search by rememberSaveable { mutableStateOf("") }
     var day by rememberSaveable { mutableStateOf(LocalDate.now()) }
     var selected by rememberSaveable { mutableStateOf("") }
     val list = rows.find { it.id == selected }
@@ -95,54 +105,64 @@ fun Home(vm: StateModel, prefs: Preferences) {
     val snack = remember { SnackbarHostState() }
     LaunchedEffect(vm) { for (msg in vm.messages.events) snack.showSnackbar(msg) }
     BackHandler(list != null) { selected = "" }
-    Scaffold(Modifier.imePadding(), snackbarHost = { SnackbarHost(snack) }, topBar = {
-        if (tab != "Calendar") TopAppBar(title = { Text(list?.title ?: tab, maxLines = 1) }, navigationIcon = {
-            if (list != null) IconButton({ selected = "" }) { Icon(Icons.Default.ArrowBack, "Back") }
-        }, actions = {
-            if (list != null) IconButton({ editor = list }) { Icon(Icons.Default.Edit, "Edit list") }
-            IconButton({ settings = true }) { Icon(Icons.Default.Settings, "Settings") }
-        })
-    }, bottomBar = {
-        NavigationBar {
+    Scaffold(Modifier.imePadding(), snackbarHost = { SnackbarHost(snack) }, bottomBar = {
+        NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
             tabs.forEachIndexed { i, name ->
-                NavigationBarItem(tab == name, { selected = ""; vm.pref(tabKey, name) }, icon = {
-                    Icon(listOf(Icons.Default.Edit, Icons.Default.DateRange, Icons.Default.List)[i], null)
+                NavigationBarItem(tab == name, {
+                    focus.clearFocus()
+                    selected = ""
+                    if (tab != name) {
+                        tab = name
+                        vm.pref(tabKey, name)
+                    }
+                }, icon = {
+                    Icon(listOf(Icons.Default.Edit, Icons.Default.DateRange, Icons.AutoMirrored.Filled.List)[i], null)
                 }, label = { Text(name) })
             }
         }
     }, floatingActionButton = {
-        if (list == null && tab != "Calendar") FloatingActionButton({
-            editor = when (tab) {
-                "Notes" -> Entry(kind = "note")
-                else -> Entry(kind = "list")
-            }
-        }) { Icon(Icons.Default.Add, "Add") }
+        AnimatedVisibility(list == null && tab != "Calendar", enter = fadeIn() + scaleIn(initialScale = .85f),
+            exit = fadeOut() + scaleOut(targetScale = .85f)) {
+            FloatingActionButton(containerColor = MaterialTheme.colorScheme.primary, onClick = {
+                if (tab != "Calendar" && list == null) editor = Entry(kind = if (tab == "Notes") "note" else "list")
+            }) { Icon(Icons.Default.Add, if (tab == "Notes") "New note" else "New list") }
+        }
     }) { padding ->
-        Column(Modifier.padding(padding).background(tint(list?.color ?: 0)).padding(horizontal = if (tab == "Calendar") 4.dp else 16.dp).fillMaxSize()) {
-            when {
-                list != null -> Checklist(vm, list, rows.filter { it.parent == list.id }, { deleting = it }, { editor = it })
-                tab == "Calendar" -> Agenda(vm, rows.filter { it.kind == "event" }, day, { day = it },
-                    prefs[wideKey] ?: false, prefs[fitKey] ?: true, prefs[nowKey] ?: true, { settings = true }, { editor = it }, { deleting = it })
-                else -> key(tab) {
-                    var search by rememberSaveable { mutableStateOf("") }
-                    val notes = tab == "Notes"
-                    if (notes) OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth(),
-                        singleLine = true, placeholder = { Text("Search notes") }, leadingIcon = { Icon(Icons.Default.Search, null) })
-                    val visible = rows.filter {
-                        it.kind == (if (notes) "note" else "list") && (it.title + " " + it.body).contains(search, true)
-                    }.sortedByDescending { it.flag }
-                    LazyColumn(contentPadding = PaddingValues(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (visible.isEmpty()) item { Text(if (search.isEmpty()) "Tap + to create your first " +
-                            (if (notes) "note." else "list.") else "No matching notes") }
-                        items(visible, key = { it.id }) { row ->
-                            val children = rows.filter { it.parent == row.id }
-                            Tile(row.title.ifBlank { "Untitled" }, if (notes) row.body else
-                                "${children.count { it.flag }} of ${children.size} complete",
-                                listOfNotNull("Pinned".takeIf { row.flag }, stamp(row.updated).takeIf { notes }).joinToString("  ·  "), row.color,
-                                { if (notes) editor = row else selected = row.id }, { deleting = row })
+        AnimatedContent(
+            targetState = list?.id ?: tab, modifier = Modifier.padding(padding).fillMaxSize(),
+            transitionSpec = {
+                val direction = if (pageIndex(targetState) > pageIndex(initialState)) 1 else -1
+                (fadeIn(tween(160, 45)) + slideInHorizontally(tween(230)) { direction * it / 14 })
+                    .togetherWith(fadeOut(tween(100)) + slideOutHorizontally(tween(150)) { -direction * it / 20 })
+            }, label = "Organizer navigation"
+        ) { page ->
+            val current = rows.find { it.id == page && it.kind == "list" }
+            Column(Modifier.fillMaxSize().background(if (current == null) MaterialTheme.colorScheme.background
+                else tint(current.color)).padding(horizontal = if (page == "Calendar") 4.dp else 16.dp)) {
+                if (page != "Calendar") {
+                    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (current != null) IconButton({ selected = "" }) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                         }
-                        item { Spacer(Modifier.height(88.dp)) }
+                        Text(current?.title ?: page, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+                        if (current != null) IconButton({ editor = current }) { Icon(Icons.Default.Edit, "Edit list") }
+                        IconButton({ settings = true }) { Icon(Icons.Default.Settings, "Settings") }
                     }
+                }
+                when (page) {
+                    "Calendar" -> calendar.SaveableStateProvider(page) {
+                        Agenda(vm, rows.filter { it.kind == "event" }, day, { day = it },
+                            prefs[wideKey] ?: false, prefs[fitKey] ?: true, prefs[nowKey] ?: true,
+                            { settings = true }, { editor = it }, { deleting = it })
+                    }
+                    "Notes", "Lists" -> {
+                        val notes = page == "Notes"
+                        Library(rows, notes, if (notes) noteScroll else listScroll, if (notes) search else "",
+                            { search = it }, { if (notes) editor = it else selected = it.id }, { deleting = it })
+                    }
+                    else -> if (current != null) Checklist(vm, current, rows.filter { it.parent == current.id },
+                        { deleting = it }, { editor = it })
                 }
             }
         }
@@ -165,15 +185,63 @@ fun stamp(time: Long): String = Instant.ofEpochMilli(time).atZone(ZoneId.systemD
     .format(DateTimeFormatter.ofPattern("MMM d, yyyy HH:mm", Locale.ENGLISH))
 
 @Composable
-fun Tile(title: String, body: String, detail: String, color: Int, open: () -> Unit, remove: () -> Unit) {
-    OutlinedCard(onClick = open, colors = CardDefaults.outlinedCardColors(containerColor = tint(color)), modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                if (detail.isNotEmpty()) Text(detail, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
-                Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2)
-                if (body.isNotEmpty()) Text(body, maxLines = 3)
+private fun Library(rows: List<Entry>, notes: Boolean, state: LazyListState, search: String,
+                    query: (String) -> Unit, open: (Entry) -> Unit, remove: (Entry) -> Unit) {
+    val scope = rememberCoroutineScope()
+    if (notes) {
+        fun filter(value: String) {
+            query(value)
+            scope.launch { state.scrollToItem(0) }
+        }
+        OutlinedTextField(search, { filter(it) }, Modifier.fillMaxWidth(), singleLine = true,
+            shape = MaterialTheme.shapes.large,
+            colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surface, focusedContainerColor = MaterialTheme.colorScheme.surface),
+            placeholder = { Text("Search notes") }, leadingIcon = { Icon(Icons.Default.Search, null) },
+            trailingIcon = { if (search.isNotEmpty()) IconButton({ filter("") }) { Icon(Icons.Default.Close, "Clear search") } })
+    }
+    val visible = remember(rows, notes, search) {
+        rows.filter { it.kind == (if (notes) "note" else "list") &&
+            (search.isEmpty() || (it.title + " " + it.body).contains(search, true)) }.sortedByDescending { it.flag }
+    }
+    val children = remember(rows, notes) { if (notes) emptyMap() else rows.filter { it.kind == "item" }.groupBy { it.parent } }
+    LazyColumn(state = state, contentPadding = PaddingValues(top = 12.dp, bottom = 96.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (visible.isEmpty()) item {
+            when {
+                search.isNotEmpty() -> EmptyState(Icons.Default.Search, "No matching notes", "Try another word or clear your search.")
+                notes -> EmptyState(Icons.Default.Edit, "Your first note", "Tap + to write a note. Changes save automatically.")
+                else -> EmptyState(Icons.AutoMirrored.Filled.List, "Start a list", "Tap + to create a shopping list or plan your tasks.")
             }
-            IconButton(remove) { Icon(Icons.Default.Delete, "Delete $title") }
+        }
+        items(visible, key = { it.id }) { row ->
+            val items = children[row.id].orEmpty()
+            val done = items.count { it.flag }
+            Tile(row.title.ifBlank { "Untitled" }, if (notes) row.body else "$done of ${items.size} complete",
+                listOfNotNull("Pinned".takeIf { row.flag }, if (notes) stamp(row.updated) else null).joinToString("  ·  "),
+                row.color, { open(row) }, { remove(row) }, Modifier.animateItem(),
+                if (items.isEmpty()) null else { { Completion(done, items.size) } })
+        }
+    }
+}
+
+@Composable
+fun Tile(title: String, body: String, detail: String, color: Int, open: () -> Unit, remove: () -> Unit,
+         modifier: Modifier = Modifier, footer: (@Composable () -> Unit)? = null) {
+    val colors = MaterialTheme.colorScheme
+    OutlinedCard(onClick = open, colors = CardDefaults.outlinedCardColors(containerColor = tint(color),
+        contentColor = colors.onSurface), border = BorderStroke(1.dp, colors.outlineVariant),
+        modifier = modifier.fillMaxWidth()) {
+        Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (detail.isNotEmpty()) Text(detail, color = colors.primary, style = MaterialTheme.typography.labelMedium)
+                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (body.isNotBlank()) Text(body, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                footer?.invoke()
+            }
+            IconButton(remove) { Icon(Icons.Default.Delete, "Delete $title", Modifier.size(20.dp), tint = colors.onSurfaceVariant) }
         }
     }
 }

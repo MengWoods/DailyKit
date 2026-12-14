@@ -1,6 +1,8 @@
 package io.github.mengwoods.dailykit
 
 import androidx.compose.foundation.*
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -53,10 +55,11 @@ fun ColorPicker(index: Int, choose: (Int) -> Unit) {
     Text("Color · " + (shades.getOrNull(index) ?: shades.first()).name, style = MaterialTheme.typography.labelLarge)
     Row(Modifier.fillMaxWidth()) {
         shades.forEachIndexed { i, shade ->
-            Box(Modifier.weight(1f).height(44.dp).clickable { choose(i) }
+            val diameter by animateDpAsState(if (i == index) 36.dp else 28.dp, tween(160), label = "Selected color")
+            Box(Modifier.weight(1f).height(48.dp).clickable { choose(i) }
                 .semantics { contentDescription = shade.name; selected = i == index },
                 contentAlignment = Alignment.Center) {
-                Box(Modifier.size(34.dp).background(tint(i), CircleShape)
+                Box(Modifier.size(diameter).background(tint(i), CircleShape)
                     .border(if (index == i) 2.dp else 1.dp,
                         if (index == i) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
                         CircleShape), contentAlignment = Alignment.Center) {
@@ -117,7 +120,10 @@ fun WeekGrid(first: LocalDate, selected: LocalDate, events: List<Entry>, fit: Bo
     }) {
         Row(Modifier.fillMaxWidth().padding(start = gutter)) {
             days.forEach { date ->
-                Column(Modifier.weight(1f).clickable { open(date) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(Modifier.weight(1f).heightIn(min = 48.dp).semantics {
+                    contentDescription = date.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy", java.util.Locale.ENGLISH))
+                    this.selected = selected == date
+                }.clickable { open(date) }, horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(date.dayOfWeek.name.take(3), fontSize = 10.sp, lineHeight = 14.sp, maxLines = 1)
                     Box(Modifier.size(28.dp).background(when (date) {
                         selected -> colors.primary
@@ -188,7 +194,7 @@ fun WeekGrid(first: LocalDate, selected: LocalDate, events: List<Entry>, fit: Bo
                                 .width(lane).height(size), size >= 36.dp, edit)
                         }
                         if (today && showTime) {
-                            HorizontalDivider(Modifier.offset(y = y(now.hour * 60 + now.minute)),
+                            HorizontalDivider(Modifier.offset { IntOffset(0, y(now.hour * 60 + now.minute).roundToPx()) },
                                 thickness = 2.dp, color = Color(0xFFE84242))
                         }
                     }
