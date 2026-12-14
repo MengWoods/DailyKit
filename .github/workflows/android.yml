@@ -1,0 +1,59 @@
+name: Android
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - name: Use persistent test signature on main
+        if: github.ref == 'refs/heads/main'
+        env:
+          KEY: ${{ secrets.DAILYKIT_TEST_KEY }}
+        run: |
+          if [ -n "$KEY" ]; then
+            umask 077
+            printf '%s' "$KEY" | base64 --decode > "$RUNNER_TEMP/test.jks"
+            echo "DAILYKIT_KEY=$RUNNER_TEMP/test.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Using an ephemeral debug key. Upgrades may require a reinstall."
+          fi
+      - run: ./gradlew testDebugUnitTest assembleDebug
+      - run: cp app/build/outputs/apk/debug/app-debug.apk DailyKit.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DailyKit-${{ github.run_number }}
+          path: DailyKit.apk
+          if-no-files-found: error
+  preview:
+    needs: apk
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: dailykit-preview
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: DailyKit-${{ github.run_number }}
+      - name: Publish latest test APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if [ "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" != "$GITHUB_SHA" ]; then exit 0; fi
+          gh release view preview >/dev/null 2>&1 || gh release create preview --prerelease --target "$GITHUB_SHA" --title "DailyKit preview" --notes "Test build"
+          gh release upload preview DailyKit.apk --clobber
+          gh release edit preview --notes "Test build $GITHUB_RUN_NUMBER from $GITHUB_SHA"
