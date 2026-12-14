@@ -19,13 +19,14 @@ data class Entry(
     val title: String = "",
     val body: String = "",
     val parent: String = "",
-    val flag: Boolean = false, // pinned note, checked item or reminder
+    val flag: Boolean = false, // pinned note/list, checked item or reminder
     val day: String = "",
     val start: String = "",
     val end: String = "",
     val created: Long = System.currentTimeMillis(),
     val updated: Long = created,
-    val position: Int = 0
+    val position: Int = 0,
+    @ColumnInfo(defaultValue = "0") val color: Int = 0
 )
 
 @Dao
@@ -46,12 +47,18 @@ interface Entries {
     }
 }
 
-@Database(entities = [Entry::class], version = 1, exportSchema = false)
+@Database(entities = [Entry::class], version = 2, exportSchema = false)
 abstract class LocalDb : RoomDatabase() { abstract fun entries(): Entries }
 
 val Context.settings by preferencesDataStore("settings")
+val colorsMigration = object : androidx.room.migration.Migration(1, 2) {
+    override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE Entry ADD COLUMN color INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
 class Kit : Application() {
-    val dao by lazy { Room.databaseBuilder(this, LocalDb::class.java, "dailykit.db").build().entries() }
+    val dao by lazy { Room.databaseBuilder(this, LocalDb::class.java, "dailykit.db").addMigrations(colorsMigration).build().entries() }
 }
 
 fun backup(rows: List<Entry>): String {
@@ -60,7 +67,7 @@ fun backup(rows: List<Entry>): String {
         data.put(JSONObject().put("id", e.id).put("kind", e.kind).put("title", e.title)
             .put("body", e.body).put("parent", e.parent).put("flag", e.flag)
             .put("day", e.day).put("start", e.start).put("end", e.end)
-            .put("created", e.created).put("updated", e.updated).put("position", e.position))
+            .put("created", e.created).put("updated", e.updated).put("position", e.position).put("color", e.color))
     }
     return JSONObject().put("dailykit", 1).put("entries", data).toString()
 }
@@ -73,7 +80,7 @@ fun restore(raw: String): List<Entry> {
         val o = data.getJSONObject(i)
         Entry(o.getString("id"), o.getString("kind"), o.getString("title"), o.getString("body"),
             o.getString("parent"), o.getBoolean("flag"), o.getString("day"), o.getString("start"),
-            o.getString("end"), o.getLong("created"), o.getLong("updated"), o.getInt("position"))
+            o.getString("end"), o.getLong("created"), o.getLong("updated"), o.getInt("position"), o.optInt("color", 0))
     }
     val byId = rows.associateBy { it.id }
     require(byId.size == rows.size)

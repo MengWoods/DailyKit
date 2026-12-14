@@ -94,10 +94,10 @@ fun Home(vm: StateModel, prefs: Preferences) {
     LaunchedEffect(vm) { for (msg in vm.messages.events) snack.showSnackbar(msg) }
     BackHandler(list != null) { selected = "" }
     Scaffold(Modifier.imePadding(), snackbarHost = { SnackbarHost(snack) }, topBar = {
-        TopAppBar(title = { Text(list?.title ?: tab, maxLines = 1) }, navigationIcon = {
+        if (tab != "Calendar" || androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp >= 500) TopAppBar(title = { Text(list?.title ?: tab, maxLines = 1) }, navigationIcon = {
             if (list != null) IconButton({ selected = "" }) { Icon(Icons.Default.ArrowBack, "Back") }
         }, actions = {
-            if (list != null) IconButton({ editor = list }) { Icon(Icons.Default.Edit, "Rename") }
+            if (list != null) IconButton({ editor = list }) { Icon(Icons.Default.Edit, "Edit list") }
             IconButton({ settings = true }) { Icon(Icons.Default.Settings, "Settings") }
         })
     }, bottomBar = {
@@ -117,7 +117,7 @@ fun Home(vm: StateModel, prefs: Preferences) {
             }
         }) { Icon(Icons.Default.Add, "Add") }
     }) { padding ->
-        Column(Modifier.padding(padding).padding(horizontal = 16.dp).fillMaxSize()) {
+        Column(Modifier.padding(padding).background(tint(list?.color ?: 0)).padding(horizontal = if (tab == "Calendar") 4.dp else 16.dp).fillMaxSize()) {
             when {
                 list != null -> Checklist(vm, list, rows.filter { it.parent == list.id }, { deleting = it }, { editor = it })
                 tab == "Calendar" -> Agenda(vm, rows.filter { it.kind == "event" }, day, { day = it },
@@ -137,7 +137,7 @@ fun Home(vm: StateModel, prefs: Preferences) {
                             val children = rows.filter { it.parent == row.id }
                             Tile(row.title.ifBlank { "Untitled" }, if (notes) row.body else
                                 "${children.count { it.flag }} of ${children.size} complete",
-                                if (notes) (if (row.flag) "Pinned  ·  " else "") + stamp(row.updated) else "",
+                                listOfNotNull("Pinned".takeIf { row.flag }, stamp(row.updated).takeIf { notes }).joinToString("  ·  "), row.color,
                                 { if (notes) editor = row else selected = row.id }, { deleting = row })
                         }
                         item { Spacer(Modifier.height(88.dp)) }
@@ -146,7 +146,10 @@ fun Home(vm: StateModel, prefs: Preferences) {
             }
         }
     }
-    editor?.let { Edit(vm, it) { editor = null } }
+    editor?.let { draft ->
+        val original = rows.find { it.kind == "event" && it.id == draft.id }
+        Edit(vm, draft, original?.let { { editor = null; deleting = it } }) { editor = null }
+    }
     if (settings) Settings(vm, rows, prefs) { settings = false }
     deleting?.let { e ->
         Confirm("Delete ${e.title.ifBlank { "this note" }}?" + if (e.kind == "list") " All items will be removed." else "",
@@ -161,8 +164,8 @@ fun stamp(time: Long): String = Instant.ofEpochMilli(time).atZone(ZoneId.systemD
     .format(DateTimeFormatter.ofPattern("MMM d, yyyy HH:mm", Locale.ENGLISH))
 
 @Composable
-fun Tile(title: String, body: String, detail: String, open: () -> Unit, remove: () -> Unit) {
-    OutlinedCard(onClick = open, modifier = Modifier.fillMaxWidth()) {
+fun Tile(title: String, body: String, detail: String, color: Int, open: () -> Unit, remove: () -> Unit) {
+    OutlinedCard(onClick = open, colors = CardDefaults.outlinedCardColors(containerColor = tint(color)), modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 if (detail.isNotEmpty()) Text(detail, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)

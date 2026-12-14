@@ -30,7 +30,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.platform.LocalContext
 
 @Composable
-fun Edit(vm: StateModel, initial: Entry, close: () -> Unit) {
+fun Edit(vm: StateModel, initial: Entry, delete: (() -> Unit)?, close: () -> Unit) {
     val e = initial
     val note = e.kind == "note"
     val event = e.kind == "event"
@@ -54,14 +54,15 @@ fun Edit(vm: StateModel, initial: Entry, close: () -> Unit) {
         }, t.hour, t.minute, true).show()
     }
     Dialog(close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize()) {
+        Surface(Modifier.fillMaxSize(), color = tint(e.color)) {
             Column(Modifier.safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(close) { Text(if (note) "Done" else "Cancel") }
                     Spacer(Modifier.weight(1f))
-                    if (note) FilterChip(e.flag, { update(e.copy(flag = !e.flag)) }, { Text(if (e.flag) "Pinned" else "Pin") })
-                    else Button({
+                    if (delete != null) IconButton(delete) { Icon(Icons.Default.Delete, "Delete event") }
+                    if (note || e.kind == "list") FilterChip(e.flag, { update(e.copy(flag = !e.flag)) }, { Text(if (e.flag) "Pinned" else "Pin") })
+                    if (!note) Button({
                         val saved = e.copy(title = e.title.trim())
                         vm.write { put(saved); if (event) vm.kit.schedule(saved) }
                         close()
@@ -69,6 +70,7 @@ fun Edit(vm: StateModel, initial: Entry, close: () -> Unit) {
                 }
                 OutlinedTextField(e.title, { update(e.copy(title = it)) }, Modifier.fillMaxWidth(),
                     label = { Text("Title") }, singleLine = true)
+                if (e.kind != "item") ColorPicker(e.color) { update(e.copy(color = it)) }
                 if (event) {
                     val date = LocalDate.parse(e.day)
                     OutlinedButton({
@@ -153,7 +155,7 @@ fun Settings(vm: StateModel, rows: List<Entry>, prefs: Preferences, close: () ->
             TextButton({ export.launch("DailyKit-${LocalDate.now()}.json") }) { Text("Export backup") }
             TextButton({ import.launch(arrayOf("*/*")) }) { Text("Import backup") }
             Text(status)
-            Text("DailyKit 0.1.0", style = MaterialTheme.typography.labelMedium)
+            Text("DailyKit 0.2.0", style = MaterialTheme.typography.labelMedium)
         }
     }, confirmButton = { TextButton(close) { Text("Done") } })
 }

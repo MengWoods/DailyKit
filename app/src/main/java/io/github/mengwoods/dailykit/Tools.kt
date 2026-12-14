@@ -46,20 +46,28 @@ fun Agenda(vm: StateModel, events: List<Entry>, day: LocalDate, select: (LocalDa
         anchor = monday(date)
         scope.launch { state.scrollToItem(0) }
     }
+    val compact = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 500
+    @Composable fun DateRange(modifier: Modifier) {
+        Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+            IconButton({ jump(anchor.minusWeeks(weeks.toLong())) }) { Icon(Icons.Default.KeyboardArrowLeft, "Previous") }
+            Text("${anchor.format(fmt)} – ${last.format(fmt)}, ${last.year}", Modifier.weight(1f), textAlign = TextAlign.Center)
+            IconButton({ jump(anchor.plusWeeks(weeks.toLong())) }) { Icon(Icons.Default.KeyboardArrowRight, "Next") }
+        }
+    }
     Row(verticalAlignment = Alignment.CenterVertically) {
         TextButton({ jump(LocalDate.now()) }) { Text("Today") }
-        Spacer(Modifier.weight(1f))
+        if (compact) DateRange(Modifier.weight(1f)) else Spacer(Modifier.weight(1f))
         FilterChip(!wide, { vm.pref(wideKey, false) }, { Text("Week") })
         Spacer(Modifier.width(6.dp))
         FilterChip(wide, { vm.pref(wideKey, true) }, { Text("4 weeks") })
     }
+    if (!compact) DateRange(Modifier.fillMaxWidth())
+    if (!wide) {
+        WeekGrid(anchor, day, visible, select, edit)
+        return
+    }
     LazyColumn(state = state, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton({ jump(anchor.minusWeeks(weeks.toLong())) }) { Icon(Icons.Default.KeyboardArrowLeft, "Previous") }
-                Text("${anchor.format(fmt)} – ${last.format(fmt)}, ${last.year}", Modifier.weight(1f), textAlign = TextAlign.Center)
-                IconButton({ jump(anchor.plusWeeks(weeks.toLong())) }) { Icon(Icons.Default.KeyboardArrowRight, "Next") }
-            }
             Row { "MTWTFSS".forEach { Text("$it", Modifier.weight(1f), textAlign = TextAlign.Center) } }
             repeat(weeks) { w ->
                 Row {
@@ -91,7 +99,7 @@ fun Agenda(vm: StateModel, events: List<Entry>, day: LocalDate, select: (LocalDa
         items(visible, key = { it.id }) { e ->
             val date = LocalDate.parse(e.day).format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.ENGLISH))
             Tile(e.title, e.body, date + "   ·   " + if (e.start.isEmpty()) "All day" else "${e.start} – ${e.end}",
-                { edit(e) }, { remove(e) })
+                e.color, { edit(e) }, { remove(e) })
         }
         item { Spacer(Modifier.height(96.dp)) }
     }

@@ -11,8 +11,8 @@ android {
         applicationId = "io.github.mengwoods.dailykit"
         minSdk = 26
         targetSdk = 35
-        versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toInt() ?: 1
-        versionName = "0.1.0"
+        versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toInt() ?: 2
+        versionName = "0.2.0"
     }
     System.getenv("DAILYKIT_KEY")?.let { signingConfigs.getByName("debug").storeFile = file(it) }
     buildFeatures { compose = true }
